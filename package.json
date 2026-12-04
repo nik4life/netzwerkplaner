@@ -1,1 +1,32 @@
-{"name":"netzwerkplaner","version":"0.1.0","private":true,"scripts":{"dev":"next dev","build":"next build","start":"next start"},"dependencies":{"next":"15.5.2","pdf-lib":"1.17.1","pdfjs-dist":"5.4.54","react":"19.1.1","react-dom":"19.1.1"},"devDependencies":{}}
+{
+  "name": "netzwerkplaner",
+  "version": "0.2.0",
+  "private": true,
+  "scripts": {
+    "dev": "next dev",
+    "build": "next build",
+    "start": "next start",
+    "predev": "node scripts/prepare.mjs",
+    "prebuild": "node scripts/prepare.mjs",
+    "test": "node --test tests/*.test.mjs",
+    "test:browser": "node scripts/smoke.mjs",
+    "format": "prettier --write app lib scripts tests package.json next.config.mjs",
+    "format:check": "prettier --check app lib scripts tests package.json next.config.mjs"
+  },
+  "dependencies": {
+    "exceljs": "4.4.0",
+    "next": "15.5.29",
+    "pdf-lib": "1.17.1",
+    "pdfjs-dist": "5.4.54",
+    "react": "19.3.1",
+    "react-dom": "19.3.1"
+  },
+  "packageManager": "pnpm@11.25.0",
+  "engines": {
+    "node": ">=22.13"
+  },
+  "devDependencies": {
+    "playwright": "1.62.1",
+    "prettier": "3.8.2"
+  }
+}

@@ -1,0 +1,28 @@
+name: Planning checks
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  planning:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: npm install --global pnpm@11.25.0
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm format:check
+      - run: pnpm test
+      - run: pnpm build
+      - run: pnpm exec playwright install --with-deps chromium
+      - name: Browser integration
+        run: |
+          cp -r public .next/standalone/public
+          cp -r .next/static .next/standalone/.next/static
+          PORT=3211 HOSTNAME=127.0.0.1 node .next/standalone/server.js > /tmp/netzwerkplaner.log 2>&1 &
+          pnpm test:browser
+      - name: Server log on failure
+        if: failure()
+        run: cat /tmp/netzwerkplaner.log || true
