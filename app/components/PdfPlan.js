@@ -1,80 +1,117 @@
-'use client';
-
-import { useEffect, useRef, useState } from 'react';
-import styles from './PdfPlan.module.css';
-
-export default function PdfPlan({ url, zoom = 1, onAspect }) {
-  const canvasRef = useRef(null);
-  const hostRef = useRef(null);
-  const renderTaskRef = useRef(null);
-  const [error, setError] = useState('');
-
+"use client";
+import { useEffect, useRef, useState } from "react";
+import { detectRooms } from "../../lib/rooms.mjs";
+import styles from "./PdfPlan.module.css";
+export default function PdfPlan({ plan, zoom = 1, onMetadata }) {
+  const canvasRef = useRef(null),
+    hostRef = useRef(null),
+    metadataRef = useRef(onMetadata);
+  metadataRef.current = onMetadata;
+  const [page, setPage] = useState(null),
+    [error, setError] = useState("");
   useEffect(() => {
-    let cancelled = false;
-    let loadingTask;
-    let resizeObserver;
-    let pdf;
-
-    async function start() {
+    let active = true,
+      loading;
+    setPage(null);
+    setError("");
+    (async () => {
       try {
-        setError('');
-        const pdfjs = await import('pdfjs-dist/build/pdf.mjs');
-        pdfjs.GlobalWorkerOptions.workerSrc = '/pdf.worker.min.mjs';
-
-        loadingTask = pdfjs.getDocument(url);
-        pdf = await loadingTask.promise;
-        const page = await pdf.getPage(1);
-        if (cancelled) return;
-
-        const baseViewport = page.getViewport({ scale: 1 });
-        onAspect?.(baseViewport.width / baseViewport.height);
-
-        const render = async () => {
-          if (cancelled || !hostRef.current || !canvasRef.current) return;
-          const cssWidth = Math.max(1, hostRef.current.clientWidth);
-          const cssHeight = Math.max(1, hostRef.current.clientHeight);
-          const fitScale = Math.min(cssWidth / baseViewport.width, cssHeight / baseViewport.height);
-          const dpr = Math.min(window.devicePixelRatio || 1, 2);
-          const viewport = page.getViewport({ scale: fitScale * Math.max(1, zoom) * dpr });
-
-          const canvas = canvasRef.current;
-          canvas.width = Math.max(1, Math.floor(viewport.width));
-          canvas.height = Math.max(1, Math.floor(viewport.height));
-          canvas.style.width = `${cssWidth}px`;
-          canvas.style.height = `${cssHeight}px`;
-
-          renderTaskRef.current?.cancel?.();
-          const context = canvas.getContext('2d', { alpha: false });
-          renderTaskRef.current = page.render({ canvasContext: context, viewport });
-          try {
-            await renderTaskRef.current.promise;
-          } catch (renderError) {
-            if (renderError?.name !== 'RenderingCancelledException') throw renderError;
-          }
-        };
-
-        resizeObserver = new ResizeObserver(render);
-        resizeObserver.observe(hostRef.current);
-        await render();
-      } catch (err) {
-        if (!cancelled) setError(err?.message || 'PDF konnte nicht gerendert werden.');
+        const pdfjs = await import("pdfjs-dist/build/pdf.mjs");
+        pdfjs.GlobalWorkerOptions.workerSrc = "/pdf.worker.min.mjs";
+        loading = pdfjs.getDocument(plan.url);
+        const doc = await loading.promise;
+        const pg = await doc.getPage(plan.page || 1);
+        if (!active) return;
+        const vp = pg.getViewport({ scale: 1 }),
+          content = await pg.getTextContent();
+        if (!active) return;
+        const items = content.items
+          .filter((i) => i.str)
+          .map((i) => {
+            const t = pdfjs.Util.transform(vp.transform, i.transform);
+            return {
+              text: i.str,
+              x: t[4],
+              y: t[5],
+              width: i.width,
+              height: Math.hypot(t[2], t[3]) || i.height || 6,
+            };
+          });
+        metadataRef.current({
+          width: vp.width,
+          height: vp.height,
+          pageCount: doc.numPages,
+          rooms: detectRooms(items, vp.width, vp.height),
+          hasText: items.some((i) => i.text.trim()),
+        });
+        setPage(pg);
+      } catch (e) {
+        if (active) setError(e.message || "PDF konnte nicht angezeigt werden.");
       }
-    }
-
-    start();
+    })();
     return () => {
-      cancelled = true;
-      resizeObserver?.disconnect();
-      renderTaskRef.current?.cancel?.();
-      loadingTask?.destroy?.();
-      pdf?.destroy?.();
+      active = false;
+      loading?.destroy();
     };
-  }, [url, zoom, onAspect]);
-
+  }, [plan.url, plan.page]);
+  useEffect(() => {
+    if (!page) return;
+    let active = true,
+      task,
+      queue = Promise.resolve();
+    const draw = () => {
+      task?.cancel();
+      queue = queue
+        .catch(() => {})
+        .then(async () => {
+          if (!active || !hostRef.current || !canvasRef.current) return;
+          const base = page.getViewport({ scale: 1 }),
+            cssWidth = hostRef.current.clientWidth;
+          const scale =
+            (Math.min(4, Math.max(1, zoom)) *
+              Math.min(window.devicePixelRatio || 1, 2) *
+              cssWidth) /
+            base.width;
+          const viewport = page.getViewport({ scale }),
+            canvas = canvasRef.current;
+          const cap = Math.min(
+            1,
+            Math.sqrt(24000000 / (viewport.width * viewport.height)),
+          );
+          const vp = page.getViewport({ scale: scale * cap });
+          canvas.dataset.rendered = "false";
+          canvas.width = Math.ceil(vp.width);
+          canvas.height = Math.ceil(vp.height);
+          task = page.render({
+            canvasContext: canvas.getContext("2d", { alpha: false }),
+            viewport: vp,
+          });
+          try {
+            await task.promise;
+            if (active) canvas.dataset.rendered = "true";
+          } catch (e) {
+            if (active && e.name !== "RenderingCancelledException")
+              setError(e.message);
+          }
+        });
+    };
+    const observer = new ResizeObserver(draw);
+    observer.observe(hostRef.current);
+    draw();
+    return () => {
+      active = false;
+      observer.disconnect();
+      task?.cancel();
+    };
+  }, [page, zoom]);
   return (
     <div className={styles.host} ref={hostRef}>
       <canvas ref={canvasRef} className={styles.canvas} />
-      {error && <div className={styles.error}>{error}</div>}
+      {error && (
+        <div className={styles.error} role="alert">
+          {error}
+        </div>
+      )}
     </div>
   );
 }

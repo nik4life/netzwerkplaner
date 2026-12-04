@@ -4,3 +4,8 @@ node_modules
 .gitignore
 README.md
 npm-debug.log*
+data
+test-results
+playwright-report
+tests
+.env*
